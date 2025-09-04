@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import line_simple from '../data/styles/line_simple';
+import line_stacked from '../data/styles/line_stacked';
 import no_symbolizer from '../data/styles/no_symbolizer';
 import point_categories from '../data/styles/point_categories';
 import point_external_graphic from '../data/styles/point_external_graphic';
@@ -78,6 +79,13 @@ describe('QMLStyleParser implements StyleParser', () => {
           const { output: geoStylerStyle } = await styleParser.readStyle(qml);
           expect(geoStylerStyle).toBeDefined();
           expect(geoStylerStyle).toEqual(line_simple);
+        });
+        it('inherits stroke for stacked line layers', async () => {
+          expect.assertions(2);
+          const qml = fs.readFileSync(`./data/${qmlFolder}/line_stacked.qml`, 'utf8');
+          const { output: geoStylerStyle } = await styleParser.readStyle(qml);
+          expect(geoStylerStyle).toBeDefined();
+          expect(geoStylerStyle).toEqual(line_stacked);
         });
       });
       describe('FillSymbolizer', () => {

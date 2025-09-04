@@ -4,6 +4,7 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   plugins: [],
   build: {
+    sourcemap: true,
     manifest: true,
     lib: {
       entry: './src/QGISStyleParser.ts',
@@ -16,8 +17,7 @@ export default defineConfig({
         dir: 'dist',
         exports: 'named',
         generatedCode: 'es5',
-        format: 'iife',
-        sourcemap: true
+        format: 'iife'
       },
     }
   },

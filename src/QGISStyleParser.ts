@@ -602,13 +602,12 @@ export class QGISStyleParser implements StyleParser {
    * @return {LineSymbolizer} The GeoStyler-Style LineSymbolizer
    */
   getLineSymbolizersFromQmlSymbolizer(qmlSymbolizer: any): LineSymbolizer[] {
-    const {
-      qmlSymbolizerLayerPropsToObject
-    } = this;
-    return qmlSymbolizer.layer.map((symbolizerLayer: any) => {
-      let lineSymbolizer: LineSymbolizer = {
-        kind: 'Line',
-      } as LineSymbolizer;
+    const { qmlSymbolizerLayerPropsToObject } = this;
+    const result: LineSymbolizer[] = [];
+
+    let previous: LineSymbolizer | undefined;
+    qmlSymbolizer.layer.forEach((symbolizerLayer: any) => {
+      const lineSymbolizer: LineSymbolizer = { kind: 'Line' } as LineSymbolizer;
 
       const qmlMarkerProps: any = qmlSymbolizerLayerPropsToObject(symbolizerLayer);
 
@@ -628,20 +627,43 @@ export class QGISStyleParser implements StyleParser {
         if (lineDashArray) {
           lineSymbolizer.dasharray = lineDashArray;
         }
-      } else {
-        if (qmlMarkerProps.customdash) {
-          lineSymbolizer.dasharray = qmlMarkerProps.customdash.split(';').map(parseFloat);
-        }
+      } else if (qmlMarkerProps.customdash) {
+        lineSymbolizer.dasharray = qmlMarkerProps.customdash.split(';').map(parseFloat);
       }
-      if (qmlMarkerProps.offset) {
+      if (qmlMarkerProps.offset !== undefined) {
         lineSymbolizer.perpendicularOffset = parseFloat(qmlMarkerProps.offset);
       }
-      if (qmlMarkerProps.line_width) {
+      if (qmlMarkerProps.line_width !== undefined) {
         lineSymbolizer.width = parseFloat(qmlMarkerProps.line_width);
       }
 
-      return lineSymbolizer;
+      // Inherit missing stroke props from previous line symbolizer in the same rule
+      if (previous) {
+        if (lineSymbolizer.color === undefined) {
+          lineSymbolizer.color = previous.color;
+        }
+        if (lineSymbolizer.opacity === undefined) {
+          lineSymbolizer.opacity = previous.opacity;
+        }
+        if (lineSymbolizer.width === undefined) {
+          lineSymbolizer.width = previous.width;
+        }
+        if (lineSymbolizer.cap === undefined) {
+          lineSymbolizer.cap = previous.cap;
+        }
+        if (lineSymbolizer.join === undefined) {
+          lineSymbolizer.join = previous.join;
+        }
+        if (lineSymbolizer.dasharray === undefined) {
+          lineSymbolizer.dasharray = previous.dasharray;
+        }
+      }
+
+      result.push(lineSymbolizer);
+      previous = lineSymbolizer;
     });
+
+    return result;
   }
 
   /**
@@ -697,6 +719,70 @@ export class QGISStyleParser implements StyleParser {
       if (symbolizerLayer.$.class === 'PointPatternFill') {
         const graphicFillList: PointSymbolizer[] = symbolizerLayer.symbol.flatMap(
           (x: any) => this.getPointSymbolizersFromQmlSymbolizer(x));
+        if (graphicFillList.length > 1) {
+          return graphicFillList.map(graphicFill => ({...fillSymbolizer, graphicFill}));
+        }
+        if (graphicFillList.length === 1) {
+          fillSymbolizer.graphicFill = graphicFillList[0];
+        }
+      } else if (symbolizerLayer.$.class === 'LinePatternFill') {
+        // Map QGIS LinePatternFill to a Mark-based graphicFill that represents a line.
+        // QGIS stores the interior line symbol(s) in nested symbol elements of type "line".
+        const lineSymbolizers: LineSymbolizer[] = (symbolizerLayer.symbol || []).flatMap(
+          (x: any) => this.getLineSymbolizersFromQmlSymbolizer(x)
+        );
+
+        // Convert each LineSymbolizer to a MarkSymbolizer representing a line segment.
+        const toLineMark = (ls: LineSymbolizer): MarkSymbolizer => {
+          const mark: MarkSymbolizer = {
+            kind: 'Mark',
+            wellKnownName: 'shape://horline'
+          };
+          if (ls.color) { mark.strokeColor = ls.color as string; }
+          if (ls.opacity !== undefined) { mark.strokeOpacity = ls.opacity as number; }
+          if (ls.width !== undefined) { mark.strokeWidth = ls.width as number; }
+          // Fallbacks from LinePatternFill layer options if inner line lacks props
+          if (!mark.strokeColor && qmlMarkerProps.color) {
+            mark.strokeOpacity = this.qmlColorToOpacity(qmlMarkerProps.color);
+            mark.strokeColor = this.qmlColorToHex(qmlMarkerProps.color);
+          }
+          if (!mark.strokeWidth && qmlMarkerProps.line_width) {
+            mark.strokeWidth = parseFloat(qmlMarkerProps.line_width);
+          }
+          // Use the LinePatternFill layer angle for orientation if present
+          if (qmlMarkerProps.angle !== undefined) {
+            mark.rotate = parseFloat(qmlMarkerProps.angle);
+          }
+          // Vendor extension: expose hatch distance if available
+          if (qmlMarkerProps.distance !== undefined) {
+            (mark as any)['vendor:graphicFill:distance'] = parseFloat(qmlMarkerProps.distance);
+          }
+          return mark;
+        };
+
+        let graphicFillList: MarkSymbolizer[] = lineSymbolizers.map(toLineMark);
+        // If no inner line symbol present, build one from LinePatternFill options
+        if (graphicFillList.length === 0) {
+          const mark: MarkSymbolizer = {
+            kind: 'Mark',
+            wellKnownName: 'shape://horline'
+          };
+          if (qmlMarkerProps.color) {
+            mark.strokeOpacity = this.qmlColorToOpacity(qmlMarkerProps.color);
+            mark.strokeColor = this.qmlColorToHex(qmlMarkerProps.color);
+          }
+          if (qmlMarkerProps.line_width) {
+            mark.strokeWidth = parseFloat(qmlMarkerProps.line_width);
+          }
+          if (qmlMarkerProps.angle !== undefined) {
+            mark.rotate = parseFloat(qmlMarkerProps.angle);
+          }
+          // Vendor extension: expose hatch distance if available
+          if (qmlMarkerProps.distance !== undefined) {
+            (mark as any)['vendor:graphicFill:distance'] = parseFloat(qmlMarkerProps.distance);
+          }
+          graphicFillList = [mark];
+        }
         if (graphicFillList.length > 1) {
           return graphicFillList.map(graphicFill => ({...fillSymbolizer, graphicFill}));
         }
